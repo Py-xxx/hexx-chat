@@ -71,24 +71,37 @@ load its settings.
 | Combos | When chat spams the same emote, it becomes one growing "catJAM × 12" card instead of a wall of messages |
 | Tidy links | Links show as just the website, e.g. `🔗 imgur.com` |
 | Highlights | Pink glow for first-time chatters, lavender "welcome back" when a regular chats for the first time this stream, a golden card for the streamer's own messages, brighter glow when someone @mentions the streamer |
-| Word counter | Counts how many messages this stream contained a word (see below) |
+| Word counters | Count how many messages this stream contained a word, with an optional starting value, celebrations and goals (see below) |
 
 Messages deleted by a mod, and messages from users who get banned or timed
 out, disappear from the overlay too.
 
-## Word counter
+## Word counters
 
-Turn on **Word counter** on the settings page and enter a word (or several,
-comma separated, which all add to the same count). It gets its own link: add
-it as a **second Browser source** (400 × 200) and put it anywhere on screen.
+In the **Word counters** panel on the settings page, click **+ Add a counter** and
+enter a word (or several, comma separated, which all add to the same count).
+You can add as many counters as you like (up to 8). Every counter gets its own
+link: add each one as a **separate Browser source** (400 × 200) and put it
+anywhere on screen.
 
 - Each message counts once, so spamming the word in one message adds just 1.
 - Whole words only: `hexx` counts, but `hexxing` doesn't. Emote names work too.
-- The count survives OBS restarts and starts over after 6 hours with no new
-  counts, which in practice means the next stream.
-- You and your mods can type `!resetcount` or `!setcount 42` in chat.
-- **Celebrate every** (default 100): when the count hits a multiple, the counter
-  wobbles, glows and showers sparkles. Set it to 0 to turn it off.
+- **Starting value** (optional): the count begins there, for example a death
+  counter that's already at 47. It's also what a reset goes back to.
+- **Celebrate** has three options:
+  - *Never*.
+  - *Every X counts* (default 100): when the count hits a multiple, the counter
+    wobbles, glows and showers sparkles.
+  - *At a goal*: the counter shows `12/50`, and celebrates when it reaches the
+    goal. It turns gold and keeps counting past it (`53/50`).
+- The count survives OBS restarts and goes back to the starting value after 6
+  hours with no new counts, which in practice means the next stream.
+- You and your mods can type `!resetcount` or `!setcount 42` in chat. With
+  several counters, add the counter's first word to pick one: `!setcount catjam 42`,
+  `!resetcount catjam`, or `!resetcount all`. With no word, the command goes to
+  the first counter.
+- Links made before multiple counters existed still work. Their single counter
+  shows up as Counter 1 when you load the link on the settings page.
 
 ## Welcome back
 

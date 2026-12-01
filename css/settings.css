@@ -117,7 +117,7 @@ h1, h2 { font-family: 'Pixelify Sans', sans-serif; font-weight: 600; margin: 0; 
 .row2 .field { margin-top: 0; }
 @media (max-width: 480px) { .row2 { grid-template-columns: 1fr; } }
 
-input[type=text], select, textarea {
+input[type=text], input[type=number], select, textarea {
   width: 100%;
   font: inherit;
   color: var(--text);
@@ -128,7 +128,7 @@ input[type=text], select, textarea {
   outline: none;
 }
 textarea { resize: vertical; min-height: 44px; }
-input[type=text]:focus, select:focus, textarea:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 179, 71, 0.2); }
+input[type=text]:focus, input[type=number]:focus, select:focus, textarea:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 179, 71, 0.2); }
 select option { background: var(--bg2); }
 
 input[type=range] {
@@ -251,7 +251,7 @@ input[type=range]::-moz-range-thumb {
   background: transparent;
   color-scheme: normal;
 }
-#counterFrame { top: 40px; height: 200px; }
+.stage iframe.counter-frame { height: 170px; }
 .col-outline {
   position: absolute;
   top: 0;
@@ -267,11 +267,12 @@ input[type=range]::-moz-range-thumb {
 .url-row { display: flex; gap: 8px; }
 .url-row input { font-size: 13px; font-family: ui-monospace, Menlo, monospace; min-width: 0; }
 .import { margin-top: 14px; }
-.counter-link { margin-top: 18px; padding-top: 14px; border-top: 2px dashed rgba(201, 162, 255, 0.25); }
-.counter-link h3 { font: 600 15px 'Pixelify Sans', sans-serif; color: var(--pink); margin: 0; }
-.counter-link .hint { margin: 6px 0 10px; }
-.counter-fields { margin-top: 12px; }
-.counter-fields.off { opacity: 0.45; pointer-events: none; }
+.counter-item { margin-top: 14px; padding: 14px; border: 2px dashed rgba(201, 162, 255, 0.3); }
+.counter-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.counter-item-head h3 { font: 600 15px 'Pixelify Sans', sans-serif; color: var(--pink); margin: 0; }
+.counter-item .url-row { margin-top: 12px; }
+.btn.small { font-size: 13px; padding: 5px 10px; }
+.add-counter { margin-top: 14px; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; color: var(--amber); background: rgba(0, 0, 0, 0.3); padding: 1px 5px; }
 .import summary { cursor: pointer; color: var(--lavender); font-weight: 700; margin-bottom: 8px; }
 

@@ -1,6 +1,6 @@
 /* The chat overlay itself: renders messages, emotes, badges and effects. */
 (function () {
-  const { parse, list, THEME_PALETTE } = window.HexxConfig;
+  const { parse, list, getCounters, THEME_PALETTE } = window.HexxConfig;
   const params = new URLSearchParams(location.search);
   const TEST = params.get('test') === '1';
   const COUNTER_VIEW = params.get('view') === 'counter';
@@ -577,7 +577,7 @@
       ? { login: cfg.channel, badges: 'broadcaster/1,subscriber/0', info: 'subscriber/1', color: '' }
       : SAMPLE_USERS[n % SAMPLE_USERS.length];
     let tpl = comboTpl || (own ? OWN_TEXT[n % OWN_TEXT.length] : SAMPLE_TEXT[n % SAMPLE_TEXT.length]);
-    const words = list(cfg.counterWords);
+    const words = counterWords();
     if (!comboTpl && !own && words.length && n % 3 === 1) {
       tpl = COUNTER_SAMPLES[n % COUNTER_SAMPLES.length].replace(/\{w\}/g, words[n % words.length]);
     }
@@ -644,13 +644,20 @@
     setTimeout(tick, 1500);
   }
 
-  /* ---------------- Word counter ---------------- */
+  /* ---------------- Word counters ---------------- */
 
-  // A new stream = nobody said the word for 6 hours. Mods can also type
-  // !resetcount or !setcount 42 in chat.
+  // Each counter is its own Browser source (view=counter&c=ID). A new stream =
+  // nobody said the word for 6 hours. Mods can also type !resetcount or
+  // !setcount 42 in chat (add the counter's first word to pick one: !setcount catjam 42).
   const COUNTER_IDLE_RESET = 6 * 60 * 60 * 1000;
   const counterEl = document.getElementById('counter');
-  const counter = { count: 0, last: 0, re: null, key: '' };
+  const counter = { def: null, isFirst: true, count: 0, last: 0, re: null, key: '', celebrateTimer: null };
+
+  /** Words being counted: this counter's, or (in the chat view) every counter's. */
+  function counterWords() {
+    if (COUNTER_VIEW) return counter.def ? list(counter.def.words) : [];
+    return getCounters(cfg).flatMap((c) => list(c.words));
+  }
 
   function counterRegex(words) {
     if (!words.length) return null;
@@ -659,10 +666,30 @@
     return new RegExp('(?:^|[^\\p{L}\\p{N}_])(?:' + esc.join('|') + ')(?=$|[^\\p{L}\\p{N}_])', 'iu');
   }
 
+  /** The next count that will trigger a celebration (0 = none). */
+  function nextMilestone() {
+    const d = counter.def;
+    if (d.mode === 'every') return (Math.floor(counter.count / d.every) + 1) * d.every;
+    if (d.mode === 'goal' && d.goal > counter.count) return d.goal;
+    return 0;
+  }
+
   function initCounter() {
-    const words = list(cfg.counterWords);
+    const counters = getCounters(cfg);
+    const def = counters.find((c) => c.id === params.get('c')) || counters[0] || null;
+    counter.def = def;
+    counter.isFirst = def === counters[0];
+
+    counterEl.innerHTML =
+      '<div class="counter-card"><span class="spark"></span>' +
+      '<div class="counter-label"></div><div class="counter-num"></div></div>';
+    counterEl.querySelector('.spark').innerHTML = HexxBadges.sparkle();
+    if (!def) { renderCounter(false); return; }
+
+    const words = list(def.words);
     counter.re = counterRegex(words);
-    counter.key = 'hexx-counter:' + cfg.channel + ':' + words.join(',');
+    counter.count = def.start;
+    counter.key = ['hexx-counter', cfg.channel, def.id, def.start, words.join(',')].join(':');
     if (!TEST) {
       try {
         const saved = JSON.parse(localStorage.getItem(counter.key) || 'null');
@@ -670,38 +697,54 @@
           counter.count = saved.count;
           counter.last = saved.last;
         }
-      } catch { /* storage blocked: count from 0 */ }
+      } catch { /* storage blocked: count from the start value */ }
+    } else {
+      // The preview starts just before a celebration so you can see it.
+      const next = nextMilestone();
+      if (next && next - counter.count > 3) counter.count = next - 3;
     }
-    const every = Math.floor(cfg.counterMilestone);
-    if (TEST && every > 3) counter.count = every - 3;
-    counterEl.innerHTML =
-      '<div class="counter-card"><span class="spark"></span>' +
-      '<div class="counter-label"></div><div class="counter-num"></div></div>';
-    counterEl.querySelector('.spark').innerHTML = HexxBadges.sparkle();
     renderCounter(false);
   }
 
   function renderCounter(bump) {
-    if (!counterEl.firstChild) return;
-    const words = list(cfg.counterWords);
-    const label = cfg.counterLabel.trim() || (words.length ? `chat said "${words[0]}"` : 'pick a word on the settings page');
-    if (!counterEl.firstChild.classList.contains('milestone')) {
-      counterEl.querySelector('.counter-label').textContent = label;
+    const card = counterEl.firstChild;
+    if (!card) return;
+    const d = counter.def;
+    const words = d ? list(d.words) : [];
+    const label = !d
+      ? 'add a counter on the settings page'
+      : d.label.trim() || (words.length ? `chat said "${words[0]}"` : 'pick a word on the settings page');
+    if (!card.classList.contains('milestone')) {
+      card.querySelector('.counter-label').textContent = label;
     }
-    const num = counterEl.querySelector('.counter-num');
-    num.textContent = words.length ? counter.count.toLocaleString() : '–';
+    const num = card.querySelector('.counter-num');
+    num.textContent = '';
+    if (!words.length) {
+      num.textContent = '–';
+    } else {
+      num.append(counter.count.toLocaleString());
+      if (d.mode === 'goal') {
+        const of = document.createElement('span');
+        of.className = 'of';
+        of.textContent = '/' + d.goal.toLocaleString();
+        num.append(of);
+      }
+    }
+    card.classList.toggle('done', !!d && d.mode === 'goal' && counter.count >= d.goal);
     if (bump) {
       restartAnimation(num, 'bump');
-      if (cfg.animations && cfg.sparkles) burst(counterEl.firstChild);
+      if (cfg.animations && cfg.sparkles) burst(card);
     }
   }
 
-  /** Every `counterMilestone` counts: a big wobble, glow and shower of sparkles. */
+  /** A big wobble, glow and shower of sparkles: on every Nth count, or when the goal is reached. */
   function celebrate() {
     const cardEl = counterEl.firstChild;
     const label = cardEl.querySelector('.counter-label');
     restartAnimation(cardEl, 'milestone');
-    label.textContent = '✦ ' + counter.count.toLocaleString() + '! ✦';
+    label.textContent = counter.def.mode === 'goal'
+      ? '✦ goal reached! ✦'
+      : '✦ ' + counter.count.toLocaleString() + '! ✦';
     if (cfg.animations && cfg.sparkles) {
       burst(cardEl, { count: 18, spread: 2.2, big: true });
       setTimeout(() => burst(cardEl, { count: 10, spread: 1.6 }), 450);
@@ -722,22 +765,47 @@
     renderCounter(true);
   }
 
+  /**
+   * !resetcount [name|all]  (back to the starting value)
+   * !setcount [name] 42
+   * Without a name the command goes to the first counter.
+   */
+  function runCountCommand(kind, args) {
+    const d = counter.def;
+    let value = 0;
+    if (kind === 'setcount' && args.length && /^\d+$/.test(args[args.length - 1])) {
+      value = parseInt(args.pop(), 10);
+    }
+    const name = (args[0] || '').toLowerCase().replace(/^@/, '');
+    const mine = name
+      ? name === d.id || name === list(d.words)[0] || (name === 'all' && kind === 'resetcount')
+      : counter.isFirst;
+    if (mine) setCount(kind === 'resetcount' ? d.start : value);
+  }
+
   function countMessage(m) {
+    const d = counter.def;
+    if (!d) return;
     const login = (m.login || '').toLowerCase();
     if (cfg.hideBots && list(cfg.bots).includes(login)) return;
     if (list(cfg.blockedUsers).includes(login)) return;
 
     const isMod = /(^|,)(broadcaster|moderator|lead_moderator)\//.test(m.badges || '');
-    const cmd = /^!(resetcount|setcount)(?:\s+(\d+))?/i.exec(m.text.trim());
+    const cmd = /^!(resetcount|setcount)\b(.*)$/i.exec(m.text.trim());
     if (cmd && isMod) {
-      setCount(cmd[1].toLowerCase() === 'resetcount' ? 0 : parseInt(cmd[2] || '0', 10));
+      runCountCommand(cmd[1].toLowerCase(), cmd[2].trim().split(/\s+/).filter(Boolean));
       return;
     }
     // Each message counts once, so spamming the word in one message doesn't inflate it.
     if (counter.re && counter.re.test(m.text)) {
-      setCount(counter.count + 1);
-      const every = Math.floor(cfg.counterMilestone);
-      if (every > 0 && counter.count % every === 0) celebrate();
+      const before = counter.count;
+      setCount(before + 1);
+      if (d.mode === 'every' && counter.count % d.every === 0) celebrate();
+      else if (d.mode === 'goal' && before < d.goal && counter.count >= d.goal) {
+        celebrate();
+        // In the preview, loop back so the goal celebration can be seen again.
+        if (TEST) setTimeout(() => { counter.count = Math.max(d.start, d.goal - 3); renderCounter(false); }, 5000);
+      }
     }
   }
 

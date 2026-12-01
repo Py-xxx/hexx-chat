@@ -53,12 +53,106 @@
     highlightOwn: true,       // special card for the streamer's own messages
     showConnected: true,
 
-    // Word counter (shown by its own Browser source: overlay.html?...&view=counter)
-    counter: false,
-    counterWords: '',      // comma separated: all of these add to one count
-    counterLabel: '',      // empty = 'chat said "word"'
-    counterMilestone: 100, // celebrate every N counts (0 = off)
+    // Word counters. Each one is its own Browser source (overlay.html?...&view=counter&c=ID).
+    // Stored as a JSON string; use getCounters() / setCounters() to work with it.
+    counters: '',
   };
+
+  /* ---------------- Counters ---------------- */
+
+  // A counter: { id, words, label, start, mode, every, goal }
+  //   words  comma separated, all add to one count
+  //   label  empty = 'chat said "word"'
+  //   start  value the count begins at (and what !resetcount returns to)
+  //   mode   'off' | 'every' (celebrate every N counts) | 'goal' (shows x/y, celebrates at y)
+  const COUNTER_MODES = ['off', 'every', 'goal'];
+  const COUNTER_DEFAULT = { words: '', label: '', start: 0, mode: 'every', every: 100, goal: 100 };
+  const MAX_COUNTERS = 8;
+  const LEGACY_KEYS = ['counter', 'counterWords', 'counterLabel', 'counterMilestone'];
+
+  function toInt(v, fallback, min) {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n >= min ? n : fallback;
+  }
+
+  function randomId(taken) {
+    let id;
+    do id = 'c' + Math.random().toString(36).slice(2, 6); while (taken.has(id));
+    return id;
+  }
+
+  function normalizeCounter(raw, taken) {
+    if (!raw || typeof raw !== 'object') return null;
+    let id = String(raw.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+    if (!id || taken.has(id)) id = randomId(taken);
+    taken.add(id);
+    return {
+      id,
+      words: String(raw.words || ''),
+      label: String(raw.label || ''),
+      start: toInt(raw.start, COUNTER_DEFAULT.start, 0),
+      mode: COUNTER_MODES.includes(raw.mode) ? raw.mode : COUNTER_DEFAULT.mode,
+      every: toInt(raw.every, COUNTER_DEFAULT.every, 1),
+      goal: toInt(raw.goal, COUNTER_DEFAULT.goal, 1),
+    };
+  }
+
+  function normalizeCounters(arr) {
+    const taken = new Set();
+    return (Array.isArray(arr) ? arr : [])
+      .map((c) => normalizeCounter(c, taken))
+      .filter(Boolean)
+      .slice(0, MAX_COUNTERS);
+  }
+
+  /** The counters stored in a config, always normalised. */
+  function getCounters(cfg) {
+    try {
+      return normalizeCounters(JSON.parse((cfg && cfg.counters) || '[]'));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Turns a counter list into the compact string stored in cfg.counters / the URL. */
+  function setCounters(arr) {
+    const list = normalizeCounters(arr).map((c) => {
+      const out = { id: c.id };
+      for (const key of Object.keys(COUNTER_DEFAULT)) {
+        if (c[key] !== COUNTER_DEFAULT[key]) out[key] = c[key];
+      }
+      return out;
+    });
+    return list.length ? JSON.stringify(list) : '';
+  }
+
+  function newCounter(existing) {
+    const taken = new Set((existing || []).map((c) => c.id));
+    return { id: randomId(taken), ...COUNTER_DEFAULT };
+  }
+
+  // Older links had a single counter spread over four settings.
+  function legacyCounters(src) {
+    const on = src.counter === true || src.counter === '1' || src.counter === 'true';
+    const words = String(src.counterWords || '').trim();
+    if (!on || !words) return '';
+    const milestone = src.counterMilestone === undefined ? 100 : Math.floor(Number(src.counterMilestone));
+    return setCounters([{
+      id: 'c1',
+      words,
+      label: String(src.counterLabel || ''),
+      mode: milestone > 0 ? 'every' : 'off',
+      every: milestone > 0 ? milestone : 100,
+    }]);
+  }
+
+  /** Converts saved settings from before multiple counters existed. */
+  function upgrade(saved) {
+    const out = { ...saved };
+    if (out.counters === undefined) out.counters = legacyCounters(out);
+    for (const key of LEGACY_KEYS) delete out[key];
+    return out;
+  }
 
   // Colours picked from the CinnamonHexx banner, used for "theme" name colours.
   const THEME_PALETTE = [
@@ -93,6 +187,11 @@
       }
     }
     cfg.channel = String(cfg.channel || '').trim().replace(/^#/, '').toLowerCase() || DEFAULTS.channel;
+    if (!params.has('counters') && params.has('counterWords')) {
+      const legacy = {};
+      for (const key of LEGACY_KEYS) if (params.has(key)) legacy[key] = params.get(key);
+      cfg.counters = legacyCounters(legacy);
+    }
     return cfg;
   }
 
@@ -115,5 +214,9 @@
       .filter(Boolean);
   }
 
-  window.HexxConfig = { DEFAULTS, THEME_PALETTE, parse, toQuery, list };
+  window.HexxConfig = {
+    DEFAULTS, THEME_PALETTE, LEGACY_KEYS, MAX_COUNTERS,
+    parse, toQuery, list, upgrade,
+    getCounters, setCounters, newCounter,
+  };
 })();

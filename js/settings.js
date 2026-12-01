@@ -1,15 +1,15 @@
 /* Settings page: form <-> config, live preview, and the OBS link. */
 (function () {
-  const { DEFAULTS, parse, toQuery } = window.HexxConfig;
+  const { DEFAULTS, LEGACY_KEYS, MAX_COUNTERS, parse, toQuery, upgrade, getCounters, setCounters, newCounter } = window.HexxConfig;
   const STORE_KEY = 'hexx-chat-settings';
 
   // Changing these needs the preview to reload; everything else restyles live.
-  const RELOAD_KEYS = ['channel', 'direction', 'emotes7tv', 'emotesBttv', 'emotesFfz', 'showConnected', 'counter', 'counterWords', 'counterMilestone'];
+  const RELOAD_KEYS = ['channel', 'direction', 'emotes7tv', 'emotesBttv', 'emotesFfz', 'showConnected', 'counters'];
 
   const $ = (sel) => document.querySelector(sel);
   const form = $('#form');
   const frame = $('#previewFrame');
-  const counterFrame = $('#counterFrame');
+  const counterFrames = [];
   let previewMode = 'sample';
   let cfg = loadInitial();
   let reloadTimer = null;
@@ -18,10 +18,10 @@
 
   function loadInitial() {
     const search = new URLSearchParams(location.search);
-    if ([...search.keys()].some((k) => k in DEFAULTS)) return parse(location.search);
+    if ([...search.keys()].some((k) => k in DEFAULTS || LEGACY_KEYS.includes(k))) return parse(location.search);
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-      if (saved && typeof saved === 'object') return { ...DEFAULTS, ...saved, channel: saved.channel || DEFAULTS.channel };
+      if (saved && typeof saved === 'object') return { ...DEFAULTS, ...upgrade(saved), channel: saved.channel || DEFAULTS.channel };
     } catch { /* private window or blocked storage: just use defaults */ }
     return { ...DEFAULTS };
   }
@@ -44,6 +44,7 @@
     }
     updateOutputs();
     updateSwatches();
+    renderCounterList();
   }
 
   function readField(el) {
@@ -72,7 +73,6 @@
       maxMessages: (v) => v,
       cardOpacity: (v) => (v == 0 ? 'none' : v + '%'),
       badgeScale: (v) => (+v).toFixed(1) + '×',
-      counterMilestone: (v) => (v == 0 ? 'never' : v + ' counts'),
       width: (v) => v + 'px',
     };
     for (const out of document.querySelectorAll('output[data-for]')) {
@@ -123,29 +123,29 @@
     return base.href + toQuery(cfg);
   }
 
-  function counterLink() {
+  function counterLink(id) {
     const base = new URL('overlay.html', location.href);
     base.search = '';
     base.hash = '';
-    return base.href + toQuery(cfg, { view: 'counter' });
+    return base.href + toQuery(cfg, { view: 'counter', c: id });
   }
 
   function updateLink() {
     $('#overlayUrl').value = overlayLink();
-    $('#counterUrl').value = counterLink();
-    $('#counterLinkBox').hidden = !cfg.counter;
-    $('#counterFields').classList.toggle('off', !cfg.counter);
+    for (const item of document.querySelectorAll('.counter-item')) {
+      item.querySelector('[data-role=link]').value = counterLink(item.dataset.id);
+    }
     const missing = !cfg.channel;
     $('#noChannelWarn').hidden = !missing;
     $('#copyBtn').disabled = missing;
   }
 
-  async function copy(text) {
+  async function copy(text, fallbackInput) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      const input = $('#overlayUrl');
+      const input = fallbackInput || $('#overlayUrl');
       input.focus();
       input.select();
       try { return document.execCommand('copy'); } catch { return false; }
@@ -157,13 +157,7 @@
     toast(ok ? 'Copied! Now paste it into the OBS Browser source.' : 'Select the link and press Ctrl+C / ⌘C to copy it.');
   });
 
-  $('#copyCounterBtn').addEventListener('click', async () => {
-    const ok = await copy(counterLink());
-    toast(ok ? 'Counter link copied! Add it as a second Browser source.' : 'Select the link and press Ctrl+C / ⌘C to copy it.');
-  });
-
   $('#overlayUrl').addEventListener('focus', (e) => e.target.select());
-  $('#counterUrl').addEventListener('focus', (e) => e.target.select());
 
   $('#importBtn').addEventListener('click', () => {
     const raw = $('#importUrl').value.trim();
@@ -188,18 +182,142 @@
     toast('Back to defaults ✦');
   });
 
+  /* ---------------- Counters ---------------- */
+
+  const counterList = $('#counterList');
+  const addCounterBtn = $('#addCounterBtn');
+
+  const COUNTER_TEMPLATE = `
+    <div class="counter-item-head">
+      <h3></h3>
+      <button type="button" class="btn ghost small" data-act="remove">Remove</button>
+    </div>
+    <label class="field">
+      <span>Word(s) to count</span>
+      <input type="text" data-f="words" placeholder="hexx, or an emote like catJAM" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Label</span>
+      <input type="text" data-f="label" placeholder='chat said "your word"' autocomplete="off">
+    </label>
+    <div class="row2">
+      <label class="field">
+        <span>Starting value (optional)</span>
+        <input type="number" data-f="start" min="0" step="1" placeholder="0">
+      </label>
+      <label class="field">
+        <span>Celebrate</span>
+        <select data-f="mode">
+          <option value="off">Never</option>
+          <option value="every">Every X counts</option>
+          <option value="goal">At a goal (shows 12/50)</option>
+        </select>
+      </label>
+    </div>
+    <label class="field" data-show="every">
+      <span>Celebrate every … counts</span>
+      <input type="number" data-f="every" min="1" step="1">
+    </label>
+    <label class="field" data-show="goal">
+      <span>Goal</span>
+      <input type="number" data-f="goal" min="1" step="1">
+    </label>
+    <div class="url-row">
+      <input type="text" data-role="link" readonly aria-label="Counter link">
+      <button type="button" class="btn primary" data-act="copy">Copy link</button>
+    </div>`;
+
+  function currentCounters() {
+    return getCounters(cfg);
+  }
+
+  function commitCounters(list) {
+    set('counters', setCounters(list));
+  }
+
+  function showModeFields(item, mode) {
+    item.querySelector('[data-show=every]').hidden = mode !== 'every';
+    item.querySelector('[data-show=goal]').hidden = mode !== 'goal';
+  }
+
+  function renderCounterList() {
+    const list = currentCounters();
+    counterList.textContent = '';
+    list.forEach((c, i) => {
+      const item = document.createElement('div');
+      item.className = 'counter-item';
+      item.dataset.id = c.id;
+      item.innerHTML = COUNTER_TEMPLATE;
+      item.querySelector('h3').textContent = '✦ Counter ' + (i + 1);
+      item.querySelector('[data-f=words]').value = c.words;
+      item.querySelector('[data-f=label]').value = c.label;
+      item.querySelector('[data-f=start]').value = c.start || '';
+      item.querySelector('[data-f=mode]').value = c.mode;
+      item.querySelector('[data-f=every]').value = c.every;
+      item.querySelector('[data-f=goal]').value = c.goal;
+      showModeFields(item, c.mode);
+      counterList.append(item);
+    });
+    addCounterBtn.disabled = list.length >= MAX_COUNTERS;
+    updateLink();
+  }
+
+  counterList.addEventListener('input', (ev) => {
+    const field = ev.target.dataset.f;
+    const item = ev.target.closest('.counter-item');
+    if (!field || !item) return;
+    const list = currentCounters();
+    const c = list.find((x) => x.id === item.dataset.id);
+    if (!c) return;
+    const raw = ev.target.value;
+    if (field === 'words' || field === 'label' || field === 'mode') c[field] = raw;
+    else c[field] = parseInt(raw, 10); // empty/invalid falls back to the default
+    if (field === 'mode') showModeFields(item, raw);
+    commitCounters(list);
+  });
+
+  counterList.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-act]');
+    const item = ev.target.closest('.counter-item');
+    if (!btn || !item) return;
+    if (btn.dataset.act === 'remove') {
+      commitCounters(currentCounters().filter((c) => c.id !== item.dataset.id));
+      renderCounterList();
+      toast('Counter removed. Delete its Browser source in OBS too.');
+    } else if (btn.dataset.act === 'copy') {
+      const input = item.querySelector('[data-role=link]');
+      const ok = await copy(input.value, input);
+      toast(ok ? 'Counter link copied! Add it as a new Browser source (400 × 200).' : 'Select the link and press Ctrl+C / ⌘C to copy it.');
+    }
+  });
+
+  counterList.addEventListener('focusin', (ev) => {
+    if (ev.target.dataset.role === 'link') ev.target.select();
+  });
+
+  addCounterBtn.addEventListener('click', () => {
+    const list = currentCounters();
+    if (list.length >= MAX_COUNTERS) return;
+    list.push(newCounter(list));
+    commitCounters(list);
+    renderCounterList();
+    const last = counterList.lastElementChild;
+    last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    last.querySelector('[data-f=words]').focus({ preventScroll: true });
+  });
+
   /* ---------------- Preview ---------------- */
 
-  function previewSrc(view) {
+  function previewSrc(view, counterId) {
     const extra = previewMode === 'sample' ? { test: '1' } : {};
     if (view) extra.view = view;
+    if (counterId) extra.c = counterId;
     return 'overlay.html' + toQuery({ ...cfg, showConnected: previewMode === 'live' && cfg.showConnected }, extra);
   }
 
   function reloadPreview() {
     frame.src = previewSrc();
-    counterFrame.hidden = !cfg.counter;
-    counterFrame.src = cfg.counter ? previewSrc('counter') : 'about:blank';
+    rebuildCounterFrames();
     positionColumn();
     const hint = $('#previewHint');
     if (previewMode === 'live') {
@@ -211,6 +329,19 @@
     }
   }
 
+  /** One preview frame per counter, stacked in the corner opposite the chat. */
+  function rebuildCounterFrames() {
+    for (const f of counterFrames.splice(0)) f.remove();
+    for (const c of currentCounters()) {
+      const f = document.createElement('iframe');
+      f.className = 'counter-frame';
+      f.title = 'Counter preview';
+      f.src = previewSrc('counter', c.id);
+      $('#stageInner').insertBefore(f, $('#colOutline'));
+      counterFrames.push(f);
+    }
+  }
+
   function refreshPreview(key) {
     positionColumn();
     if (RELOAD_KEYS.includes(key)) {
@@ -219,7 +350,7 @@
       return;
     }
     try {
-      for (const f of [frame, counterFrame]) {
+      for (const f of [frame, ...counterFrames]) {
         f.contentWindow.postMessage({ type: 'hexx-style', cfg: { ...cfg } }, '*');
       }
     } catch {
@@ -233,9 +364,12 @@
       el.style.width = cfg.width + 'px';
       el.style.left = left + 'px';
     }
-    // Counter sits in the opposite top corner of the preview.
-    counterFrame.style.width = '400px';
-    counterFrame.style.left = (cfg.align === 'right' ? 40 : 1920 - 400 - 40) + 'px';
+    // Counters sit in the opposite top corner of the preview, one under the other.
+    counterFrames.forEach((f, i) => {
+      f.style.width = '400px';
+      f.style.left = (cfg.align === 'right' ? 40 : 1920 - 400 - 40) + 'px';
+      f.style.top = (40 + i * 150) + 'px';
+    });
   }
 
   function scaleStage() {
