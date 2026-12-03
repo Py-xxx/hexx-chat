@@ -621,6 +621,10 @@
   }
 
   function startSamples() {
+    if (COUNTER_VIEW && counter.def && counter.def.type === 'subs') {
+      setInterval(() => countSub({ kind: 'new' }), 3000);
+      return;
+    }
     let n = 0;
     const handle = COUNTER_VIEW ? countMessage : addChat;
     const prefill = Math.min(4, cfg.maxMessages);
@@ -644,11 +648,12 @@
     setTimeout(tick, 1500);
   }
 
-  /* ---------------- Word counters ---------------- */
+  /* ---------------- Counters & sub goals ---------------- */
 
-  // Each counter is its own Browser source (view=counter&c=ID). A new stream =
-  // nobody said the word for 6 hours. Mods can also type !resetcount or
-  // !setcount 42 in chat (add the counter's first word to pick one: !setcount catjam 42).
+  // Each counter is its own Browser source (view=counter&c=ID). For word counters
+  // a new stream = nobody said the word for 6 hours; sub goals never reset on
+  // their own. Mods can also type !resetcount or !setcount 42 in chat (add the
+  // counter's first word, or "subs", to pick one: !setcount subs 48).
   const COUNTER_IDLE_RESET = 6 * 60 * 60 * 1000;
   const counterEl = document.getElementById('counter');
   const counter = { def: null, isFirst: true, count: 0, last: 0, re: null, key: '', celebrateTimer: null };
@@ -678,7 +683,9 @@
     const counters = getCounters(cfg);
     const def = counters.find((c) => c.id === params.get('c')) || counters[0] || null;
     counter.def = def;
-    counter.isFirst = def === counters[0];
+    // Commands without a name go to the first word counter, so that a quick
+    // !resetcount doesn't wipe a sub goal.
+    counter.isFirst = def === (counters.find((c) => c.type === 'word') || counters[0]);
 
     counterEl.innerHTML =
       '<div class="counter-card"><span class="spark"></span>' +
@@ -686,14 +693,15 @@
     counterEl.querySelector('.spark').innerHTML = HexxBadges.sparkle();
     if (!def) { renderCounter(false); return; }
 
-    const words = list(def.words);
+    const subs = def.type === 'subs';
+    const words = subs ? [] : list(def.words);
     counter.re = counterRegex(words);
     counter.count = def.start;
-    counter.key = ['hexx-counter', cfg.channel, def.id, def.start, words.join(',')].join(':');
+    counter.key = ['hexx-counter', cfg.channel, def.id, def.start, subs ? '+subs' : words.join(',')].join(':');
     if (!TEST) {
       try {
         const saved = JSON.parse(localStorage.getItem(counter.key) || 'null');
-        if (saved && Date.now() - saved.last < COUNTER_IDLE_RESET) {
+        if (saved && (subs || Date.now() - saved.last < COUNTER_IDLE_RESET)) {
           counter.count = saved.count;
           counter.last = saved.last;
         }
@@ -711,15 +719,16 @@
     if (!card) return;
     const d = counter.def;
     const words = d ? list(d.words) : [];
+    const subs = !!d && d.type === 'subs';
     const label = !d
       ? 'add a counter on the settings page'
-      : d.label.trim() || (words.length ? `chat said "${words[0]}"` : 'pick a word on the settings page');
+      : d.label.trim() || (subs ? 'sub goal' : words.length ? `chat said "${words[0]}"` : 'pick a word on the settings page');
     if (!card.classList.contains('milestone')) {
       card.querySelector('.counter-label').textContent = label;
     }
     const num = card.querySelector('.counter-num');
     num.textContent = '';
-    if (!words.length) {
+    if (!subs && !words.length) {
       num.textContent = '–';
     } else {
       num.append(counter.count.toLocaleString());
@@ -765,21 +774,47 @@
     renderCounter(true);
   }
 
+  /** Adds one, and celebrates if that reaches a milestone or the goal. */
+  function addOne() {
+    const d = counter.def;
+    const before = counter.count;
+    setCount(before + 1);
+    if (d.mode === 'every' && counter.count % d.every === 0) celebrate();
+    else if (d.mode === 'goal' && before < d.goal && counter.count >= d.goal) {
+      celebrate();
+      // In the preview, loop back so the goal celebration can be seen again.
+      if (TEST) setTimeout(() => { counter.count = Math.max(d.start, d.goal - 3); renderCounter(false); }, 5000);
+    }
+  }
+
+  function countSub(sub) {
+    const d = counter.def;
+    if (!d || d.type !== 'subs') return;
+    if (sub.kind === 'resub' && !d.resubs) return;
+    addOne();
+  }
+
   /**
-   * !resetcount [name|all]  (back to the starting value)
+   * !resetcount [name|all]  (back to the starting value; "all" skips sub goals)
    * !setcount [name] 42
-   * Without a name the command goes to the first counter.
+   * The name is a word counter's first word, or "subs" for sub goals.
+   * Without a name the command goes to the first word counter.
    */
   function runCountCommand(kind, args) {
     const d = counter.def;
+    const subs = d.type === 'subs';
     let value = 0;
-    if (kind === 'setcount' && args.length && /^\d+$/.test(args[args.length - 1])) {
-      value = parseInt(args.pop(), 10);
-    }
+    const hasValue = args.length > 0 && /^\d+$/.test(args[args.length - 1]);
+    if (kind === 'setcount' && hasValue) value = parseInt(args.pop(), 10);
+    // A sub goal can't be rebuilt from chat, so never zero it on a bare !setcount.
+    if (kind === 'setcount' && subs && !hasValue) return;
     const name = (args[0] || '').toLowerCase().replace(/^@/, '');
-    const mine = name
-      ? name === d.id || name === list(d.words)[0] || (name === 'all' && kind === 'resetcount')
-      : counter.isFirst;
+    let mine = counter.isFirst;
+    if (name) {
+      mine = name === d.id || (subs
+        ? name === 'subs' || name === 'sub'
+        : name === list(d.words)[0] || (name === 'all' && kind === 'resetcount'));
+    }
     if (mine) setCount(kind === 'resetcount' ? d.start : value);
   }
 
@@ -797,16 +832,7 @@
       return;
     }
     // Each message counts once, so spamming the word in one message doesn't inflate it.
-    if (counter.re && counter.re.test(m.text)) {
-      const before = counter.count;
-      setCount(before + 1);
-      if (d.mode === 'every' && counter.count % d.every === 0) celebrate();
-      else if (d.mode === 'goal' && before < d.goal && counter.count >= d.goal) {
-        celebrate();
-        // In the preview, loop back so the goal celebration can be seen again.
-        if (TEST) setTimeout(() => { counter.count = Math.max(d.start, d.goal - 3); renderCounter(false); }, 5000);
-      }
-    }
+    if (counter.re && counter.re.test(m.text)) addOne();
   }
 
   /* ---------------- Start ---------------- */
@@ -842,6 +868,7 @@
         if (COUNTER_VIEW) countMessage(m);
         else addChat(m);
       },
+      sub: (sub) => { if (!TEST && COUNTER_VIEW) countSub(sub); },
       clearChat: (id) => { if (!TEST && !COUNTER_VIEW) clearChat(id); },
       clearMessage: (id) => { if (!TEST && !COUNTER_VIEW) clearMessage(id); },
       roomState: (roomId) => { if (!COUNTER_VIEW) emotes.loadChannel(roomId); },

@@ -60,13 +60,15 @@
 
   /* ---------------- Counters ---------------- */
 
-  // A counter: { id, words, label, start, mode, every, goal }
+  // A counter: { id, type, words, label, start, mode, every, goal, resubs }
+  //   type   'word' (counts words in chat) | 'subs' (sub goal: counts new and gifted subs)
   //   words  comma separated, all add to one count
   //   label  empty = 'chat said "word"'
   //   start  value the count begins at (and what !resetcount returns to)
   //   mode   'off' | 'every' (celebrate every N counts) | 'goal' (shows x/y, celebrates at y)
+  //   resubs sub goals only: count resubs too
   const COUNTER_MODES = ['off', 'every', 'goal'];
-  const COUNTER_DEFAULT = { words: '', label: '', start: 0, mode: 'every', every: 100, goal: 100 };
+  const COUNTER_DEFAULT = { type: 'word', words: '', label: '', start: 0, mode: 'every', every: 100, goal: 100, resubs: false };
   const MAX_COUNTERS = 8;
   const LEGACY_KEYS = ['counter', 'counterWords', 'counterLabel', 'counterMilestone'];
 
@@ -88,12 +90,14 @@
     taken.add(id);
     return {
       id,
+      type: raw.type === 'subs' ? 'subs' : 'word',
       words: String(raw.words || ''),
       label: String(raw.label || ''),
       start: toInt(raw.start, COUNTER_DEFAULT.start, 0),
       mode: COUNTER_MODES.includes(raw.mode) ? raw.mode : COUNTER_DEFAULT.mode,
       every: toInt(raw.every, COUNTER_DEFAULT.every, 1),
       goal: toInt(raw.goal, COUNTER_DEFAULT.goal, 1),
+      resubs: raw.resubs === true,
     };
   }
 
@@ -126,9 +130,10 @@
     return list.length ? JSON.stringify(list) : '';
   }
 
-  function newCounter(existing) {
+  function newCounter(existing, type) {
     const taken = new Set((existing || []).map((c) => c.id));
-    return { id: randomId(taken), ...COUNTER_DEFAULT };
+    const base = { id: randomId(taken), ...COUNTER_DEFAULT };
+    return type === 'subs' ? { ...base, type: 'subs', mode: 'goal', goal: 50 } : base;
   }
 
   // Older links had a single counter spread over four settings.

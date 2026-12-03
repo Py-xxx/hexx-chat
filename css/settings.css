@@ -272,7 +272,8 @@ input[type=range]::-moz-range-thumb {
 .counter-item-head h3 { font: 600 15px 'Pixelify Sans', sans-serif; color: var(--pink); margin: 0; }
 .counter-item .url-row { margin-top: 12px; }
 .btn.small { font-size: 13px; padding: 5px 10px; }
-.add-counter { margin-top: 14px; }
+.counter-item .toggle { margin-top: 12px; }
+.add-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; color: var(--amber); background: rgba(0, 0, 0, 0.3); padding: 1px 5px; }
 .import summary { cursor: pointer; color: var(--lavender); font-weight: 700; margin-bottom: 8px; }
 

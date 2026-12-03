@@ -186,23 +186,24 @@
 
   const counterList = $('#counterList');
   const addCounterBtn = $('#addCounterBtn');
+  const addSubGoalBtn = $('#addSubGoalBtn');
 
   const COUNTER_TEMPLATE = `
     <div class="counter-item-head">
       <h3></h3>
       <button type="button" class="btn ghost small" data-act="remove">Remove</button>
     </div>
-    <label class="field">
+    <label class="field" data-type="word">
       <span>Word(s) to count</span>
       <input type="text" data-f="words" placeholder="hexx, or an emote like catJAM" autocomplete="off" spellcheck="false">
     </label>
     <label class="field">
       <span>Label</span>
-      <input type="text" data-f="label" placeholder='chat said "your word"' autocomplete="off">
+      <input type="text" data-f="label" autocomplete="off">
     </label>
     <div class="row2">
       <label class="field">
-        <span>Starting value (optional)</span>
+        <span data-role="startName"></span>
         <input type="number" data-f="start" min="0" step="1" placeholder="0">
       </label>
       <label class="field">
@@ -221,6 +222,9 @@
     <label class="field" data-show="goal">
       <span>Goal</span>
       <input type="number" data-f="goal" min="1" step="1">
+    </label>
+    <label class="toggle" data-type="subs">
+      <input type="checkbox" data-f="resubs"><span>Count resubs too (for a "subs this stream" goal)</span>
     </label>
     <div class="url-row">
       <input type="text" data-role="link" readonly aria-label="Counter link">
@@ -243,12 +247,23 @@
   function renderCounterList() {
     const list = currentCounters();
     counterList.textContent = '';
-    list.forEach((c, i) => {
+    const totals = { word: 0, subs: 0 };
+    for (const c of list) totals[c.type]++;
+    const seen = { word: 0, subs: 0 };
+    list.forEach((c) => {
+      const subs = c.type === 'subs';
+      const n = ++seen[c.type];
       const item = document.createElement('div');
       item.className = 'counter-item';
       item.dataset.id = c.id;
       item.innerHTML = COUNTER_TEMPLATE;
-      item.querySelector('h3').textContent = '✦ Counter ' + (i + 1);
+      item.querySelector('h3').textContent = subs
+        ? '✦ Sub goal' + (totals.subs > 1 ? ' ' + n : '')
+        : '✦ Word counter ' + n;
+      for (const el of item.querySelectorAll('[data-type]')) el.hidden = el.dataset.type !== c.type;
+      item.querySelector('[data-role=startName]').textContent = subs ? 'Subs you have now' : 'Starting value (optional)';
+      item.querySelector('[data-f=label]').placeholder = subs ? 'sub goal' : 'chat said "your word"';
+      item.querySelector('[data-f=resubs]').checked = c.resubs;
       item.querySelector('[data-f=words]').value = c.words;
       item.querySelector('[data-f=label]').value = c.label;
       item.querySelector('[data-f=start]').value = c.start || '';
@@ -258,7 +273,7 @@
       showModeFields(item, c.mode);
       counterList.append(item);
     });
-    addCounterBtn.disabled = list.length >= MAX_COUNTERS;
+    addCounterBtn.disabled = addSubGoalBtn.disabled = list.length >= MAX_COUNTERS;
     updateLink();
   }
 
@@ -270,7 +285,8 @@
     const c = list.find((x) => x.id === item.dataset.id);
     if (!c) return;
     const raw = ev.target.value;
-    if (field === 'words' || field === 'label' || field === 'mode') c[field] = raw;
+    if (field === 'resubs') c[field] = ev.target.checked;
+    else if (field === 'words' || field === 'label' || field === 'mode') c[field] = raw;
     else c[field] = parseInt(raw, 10); // empty/invalid falls back to the default
     if (field === 'mode') showModeFields(item, raw);
     commitCounters(list);
@@ -295,16 +311,19 @@
     if (ev.target.dataset.role === 'link') ev.target.select();
   });
 
-  addCounterBtn.addEventListener('click', () => {
+  function addCounter(type) {
     const list = currentCounters();
     if (list.length >= MAX_COUNTERS) return;
-    list.push(newCounter(list));
+    list.push(newCounter(list, type));
     commitCounters(list);
     renderCounterList();
     const last = counterList.lastElementChild;
     last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    last.querySelector('[data-f=words]').focus({ preventScroll: true });
-  });
+    last.querySelector(type === 'subs' ? '[data-f=start]' : '[data-f=words]').focus({ preventScroll: true });
+  }
+
+  addCounterBtn.addEventListener('click', () => addCounter('word'));
+  addSubGoalBtn.addEventListener('click', () => addCounter('subs'));
 
   /* ---------------- Preview ---------------- */
 

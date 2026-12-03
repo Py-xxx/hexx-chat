@@ -72,15 +72,16 @@ load its settings.
 | Tidy links | Links show as just the website, e.g. `🔗 imgur.com` |
 | Highlights | Pink glow for first-time chatters, lavender "welcome back" when a regular chats for the first time this stream, a golden card for the streamer's own messages, brighter glow when someone @mentions the streamer |
 | Word counters | Count how many messages this stream contained a word, with an optional starting value, celebrations and goals (see below) |
+| Sub goal | Shows progress like `47/50`, adding new and gifted subs as they happen (see below) |
 
 Messages deleted by a mod, and messages from users who get banned or timed
 out, disappear from the overlay too.
 
 ## Word counters
 
-In the **Word counters** panel on the settings page, click **+ Add a counter** and
+In the **Counters & sub goal** panel on the settings page, click **+ Add a word counter** and
 enter a word (or several, comma separated, which all add to the same count).
-You can add as many counters as you like (up to 8). Every counter gets its own
+You can have up to 8 counters and sub goals in total. Every counter gets its own
 link: add each one as a **separate Browser source** (400 × 200) and put it
 anywhere on screen.
 
@@ -99,9 +100,28 @@ anywhere on screen.
 - You and your mods can type `!resetcount` or `!setcount 42` in chat. With
   several counters, add the counter's first word to pick one: `!setcount catjam 42`,
   `!resetcount catjam`, or `!resetcount all`. With no word, the command goes to
-  the first counter.
+  the first word counter.
 - Links made before multiple counters existed still work. Their single counter
   shows up as Counter 1 when you load the link on the settings page.
+
+## Sub goal
+
+Click **+ Add a sub goal**, type how many subs you have now and the goal, then add
+its link as its own Browser source (400 × 200). It shows `47/50` and celebrates
+when you reach the goal. No login needed.
+
+- **Counts:** new subs (including Prime) and each gifted sub, so a 5-gift adds 5.
+  Upgrading a gifted or Prime sub to a paid one doesn't count again.
+- **Resubs** don't count unless you tick **Count resubs too**. Leave it off for a
+  total-subs goal, and turn it on for a "subs this stream" goal.
+- **It never resets on its own.** For a per-stream goal, type `!resetcount subs`
+  to go back to the starting value.
+- **It's an estimate, not Twitch's number.** It only sees subs while OBS is
+  running with the source loaded, it can't see subs that expire, and with resubs
+  off it misses people coming back after a lapse. Fix it with `!setcount subs 48`.
+- The number is stored inside OBS. Changing **Subs you have now** and pasting the
+  new link into OBS starts again from that number.
+- `!resetcount all` resets word counters only, not sub goals.
 
 ## Welcome back
 

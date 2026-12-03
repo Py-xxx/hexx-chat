@@ -5,6 +5,11 @@
 (function () {
   const IRC_URL = 'wss://irc-ws.chat.twitch.tv:443';
 
+  // USERNOTICE types that add a subscriber. Left out on purpose: submysterygift
+  // (each gifted sub also arrives as its own subgift) and the *paidupgrade
+  // notices (those people were already subscribed).
+  const SUB_KINDS = { sub: 'new', resub: 'resub', subgift: 'gift', anonsubgift: 'gift' };
+
   function unescapeTag(v) {
     return v.replace(/\\(.)/g, (_, c) => ({ s: ' ', ':': ';', '\\': '\\', r: '\r', n: '\n' }[c] ?? c));
   }
@@ -43,7 +48,7 @@
     /**
      * handlers: {
      *   message(msg), clearChat(userId|null), clearMessage(msgId),
-     *   roomState(roomId), status(state, detail)
+     *   sub({ kind: 'new'|'resub'|'gift' }), roomState(roomId), status(state, detail)
      * }
      */
     constructor(channel, handlers) {
@@ -115,6 +120,12 @@
         case 'PRIVMSG':
           this.h.message && this.h.message(this.toMessage(m));
           break;
+        case 'USERNOTICE': {
+          // In shared chat, other channels' subs arrive as 'sharedchatnotice' and are skipped.
+          const kind = SUB_KINDS[m.tags['msg-id']];
+          if (kind) this.h.sub && this.h.sub({ kind });
+          break;
+        }
       }
     }
 

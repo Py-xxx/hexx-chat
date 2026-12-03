@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Nunito:wght@500;600;700;800&family=Pixelify+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/settings.css?v=2">
+  <link rel="stylesheet" href="css/settings.css?v=3">
 </head>
 <body>
   <header class="top">
@@ -203,21 +203,30 @@
       </div>
 
       <div class="panel">
-        <h2>✦ Word counters</h2>
+        <h2>✦ Counters &amp; sub goal</h2>
         <p class="hint" style="margin-top:0">
-          Count how often chat says a word. Every counter is its own Browser source, so you can put
+          Count how often chat says a word, or track a sub goal. Each one is its own Browser source, so you can put
           each one anywhere on screen: add a Browser source, paste the counter's link and set it to <b>400 × 200</b>.
         </p>
         <div id="counterList"></div>
-        <button type="button" id="addCounterBtn" class="btn add-counter">+ Add a counter</button>
+        <div class="add-row">
+          <button type="button" id="addCounterBtn" class="btn">+ Add a word counter</button>
+          <button type="button" id="addSubGoalBtn" class="btn">+ Add a sub goal</button>
+        </div>
         <p class="hint">
-          Separate several words with commas and they all add to the same count. Each message
+          <b>Sub goal:</b> type how many subs you have now and the goal. New and gifted subs are added
+          as they appear in chat, without a login. It only sees subs while OBS is running with the
+          source loaded, and it can't see subs that expire, so check the number now and then
+          (<code>!setcount subs 48</code> fixes it).
+        </p>
+        <p class="hint">
+          <b>Word counters:</b> separate several words with commas and they all add to the same count. Each message
           counts once, so spamming the word in one message only adds 1.
           The count is kept if OBS restarts and goes back to the starting value after 6 quiet hours (a new stream).
           You and your mods can type <code>!resetcount</code> or <code>!setcount 42</code> in chat.
           With several counters, add the counter's first word to pick one
           (<code>!setcount catjam 42</code>, or <code>!resetcount all</code>).
-          Without a word the command goes to the first counter.
+          Without a word the command goes to the first word counter.
         </p>
       </div>
 
@@ -249,7 +258,7 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="js/config.js?v=2"></script>
-  <script src="js/settings.js?v=2"></script>
+  <script src="js/config.js?v=3"></script>
+  <script src="js/settings.js?v=3"></script>
 </body>
 </html>
